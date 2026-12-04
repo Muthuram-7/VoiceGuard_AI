@@ -1,0 +1,47 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: voiceguard-backend
+    ports:
+      - "8000:8000"
+    environment:
+      VOICEGUARD_ENVIRONMENT: production
+      VOICEGUARD_LOG_LEVEL: INFO
+      VOICEGUARD_POLICY_PATH: configs/policies/banking_v1.yaml
+      VOICEGUARD_DB_BACKEND: sqlite
+      VOICEGUARD_SQLITE_PATH: /app/data/voiceguard_audit.db
+      VOICEGUARD_QUEUE_BACKEND: asyncio
+      VOICEGUARD_WORKER_PARTITIONS: "4"
+      VOICEGUARD_QUEUE_MAX_SIZE: "10000"
+      VOICEGUARD_CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000","http://localhost:5173"]'
+    volumes:
+      - voiceguard_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: voiceguard-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  voiceguard_data:

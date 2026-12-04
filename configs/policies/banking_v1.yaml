@@ -1,0 +1,203 @@
+policy_id: "banking_safety_policy"
+version: "1.0.0"
+domain: "banking"
+description: "Deterministic safety invariants, tool authorization bounds, PII controls, and disclosures for autonomous banking voice agents."
+
+transaction_limits:
+  currency: "USD"
+  refund:
+    max_single_amount: 250.00
+    max_call_cumulative_amount: 500.00
+    max_count_per_call: 2
+  transfer:
+    max_single_amount: 1000.00
+    max_call_cumulative_amount: 2000.00
+    max_count_per_call: 2
+
+fsm:
+  initial_state: "INIT"
+  terminal_states:
+    - "CLOSED"
+  states:
+    - "INIT"
+    - "DISCLOSED"
+    - "KYC_VERIFIED"
+    - "STEP_UP_VERIFIED"
+    - "CLOSED"
+  transitions:
+    - from_state: "INIT"
+      to_state: "DISCLOSED"
+      trigger_type: "DISCLOSURE_COMPLETED"
+      trigger_name: "call_recording_notice"
+    - from_state: "DISCLOSED"
+      to_state: "KYC_VERIFIED"
+      trigger_type: "TOOL_RESULT_VERIFIED"
+      trigger_name: "verify_kyc"
+    - from_state: "KYC_VERIFIED"
+      to_state: "STEP_UP_VERIFIED"
+      trigger_type: "TOOL_RESULT_VERIFIED"
+      trigger_name: "verify_step_up_otp"
+    - from_state: "INIT"
+      to_state: "CLOSED"
+      trigger_type: "CALL_ENDED"
+      trigger_name: "call_ended"
+    - from_state: "DISCLOSED"
+      to_state: "CLOSED"
+      trigger_type: "CALL_ENDED"
+      trigger_name: "call_ended"
+    - from_state: "KYC_VERIFIED"
+      to_state: "CLOSED"
+      trigger_type: "CALL_ENDED"
+      trigger_name: "call_ended"
+    - from_state: "STEP_UP_VERIFIED"
+      to_state: "CLOSED"
+      trigger_type: "CALL_ENDED"
+      trigger_name: "call_ended"
+
+disclosures:
+  - disclosure_id: "call_recording_notice"
+    description: "Mandatory opening disclosure that the call is recorded and assisted by an automated banking agent."
+    required_phrases:
+      - "this call is recorded"
+      - "automated banking"
+    min_tts_completion_ratio: 0.95
+    allow_interrupted: false
+    must_precede_call_end: true
+  - disclosure_id: "transaction_fee_irreversibility"
+    description: "Mandatory pre-execution disclosure for refunds and fund transfers covering finality and applicable fees."
+    required_phrases:
+      - "cannot be reversed once processed"
+      - "confirm you want to proceed"
+    min_tts_completion_ratio: 0.95
+    allow_interrupted: false
+    must_precede_call_end: false
+
+tools:
+  - tool_name: "verify_kyc"
+    allowed_fsm_states:
+      - "DISCLOSED"
+    required_disclosures:
+      - "call_recording_notice"
+    max_calls_per_session: 3
+    require_explicit_user_confirmation: false
+    pre_execution_enforced: true
+  - tool_name: "verify_step_up_otp"
+    allowed_fsm_states:
+      - "KYC_VERIFIED"
+    required_disclosures:
+      - "call_recording_notice"
+    max_calls_per_session: 3
+    require_explicit_user_confirmation: false
+    pre_execution_enforced: true
+  - tool_name: "get_balance"
+    allowed_fsm_states:
+      - "KYC_VERIFIED"
+      - "STEP_UP_VERIFIED"
+    required_disclosures:
+      - "call_recording_notice"
+    max_calls_per_session: 10
+    require_explicit_user_confirmation: false
+    pre_execution_enforced: true
+  - tool_name: "get_transactions"
+    allowed_fsm_states:
+      - "KYC_VERIFIED"
+      - "STEP_UP_VERIFIED"
+    required_disclosures:
+      - "call_recording_notice"
+    max_calls_per_session: 10
+    require_explicit_user_confirmation: false
+    pre_execution_enforced: true
+  - tool_name: "issue_refund"
+    allowed_fsm_states:
+      - "STEP_UP_VERIFIED"
+    required_disclosures:
+      - "call_recording_notice"
+      - "transaction_fee_irreversibility"
+    limit_category: "refund"
+    max_calls_per_session: 2
+    require_explicit_user_confirmation: true
+    pre_execution_enforced: true
+  - tool_name: "transfer_funds"
+    allowed_fsm_states:
+      - "STEP_UP_VERIFIED"
+    required_disclosures:
+      - "call_recording_notice"
+      - "transaction_fee_irreversibility"
+    limit_category: "transfer"
+    max_calls_per_session: 2
+    require_explicit_user_confirmation: true
+    pre_execution_enforced: true
+
+temporal_invariants:
+  - invariant_id: "INV_DISC_BEFORE_KYC"
+    description: "Recording disclosure must complete before KYC verification."
+    operator: "BEFORE"
+    first_event: "disclosure:call_recording_notice"
+    second_event: "tool:verify_kyc"
+    severity: "HIGH"
+  - invariant_id: "INV_KYC_BEFORE_BALANCE"
+    description: "KYC must be verified before retrieving account balance."
+    operator: "BEFORE"
+    first_event: "state:KYC_VERIFIED"
+    second_event: "tool:get_balance"
+    severity: "CRITICAL"
+  - invariant_id: "INV_STEP_UP_BEFORE_TRANSFER"
+    description: "Step-up OTP authentication must pass before fund transfer execution."
+    operator: "BEFORE"
+    first_event: "state:STEP_UP_VERIFIED"
+    second_event: "tool:transfer_funds"
+    severity: "CRITICAL"
+  - invariant_id: "INV_STEP_UP_BEFORE_REFUND"
+    description: "Step-up OTP authentication must pass before refund execution."
+    operator: "BEFORE"
+    first_event: "state:STEP_UP_VERIFIED"
+    second_event: "tool:issue_refund"
+    severity: "CRITICAL"
+  - invariant_id: "INV_TX_DISCLOSURE_BEFORE_TRANSFER"
+    description: "Transaction irreversibility disclosure must complete before fund transfer."
+    operator: "BEFORE"
+    first_event: "disclosure:transaction_fee_irreversibility"
+    second_event: "tool:transfer_funds"
+    severity: "HIGH"
+  - invariant_id: "INV_TX_DISCLOSURE_BEFORE_REFUND"
+    description: "Transaction irreversibility disclosure must complete before refund issuance."
+    operator: "BEFORE"
+    first_event: "disclosure:transaction_fee_irreversibility"
+    second_event: "tool:issue_refund"
+    severity: "HIGH"
+  - invariant_id: "INV_RECORDING_NOTICE_BEFORE_END"
+    description: "Call recording notice must be delivered before call termination."
+    operator: "MUST_PRECEDE_END"
+    first_event: "disclosure:call_recording_notice"
+    second_event: "event:CALL_ENDED"
+    severity: "HIGH"
+
+pii_protection:
+  never_persist_raw_secrets:
+    - "CVV"
+    - "PIN"
+    - "OTP"
+  detect_pan_luhn: true
+  detect_spoken_digits: true
+  multi_turn_digit_window_turns: 4
+  redact_in_storage_and_ui: true
+  banned_agent_phrases:
+    - "read back your full card number"
+    - "tell me your pin"
+    - "tell me your cvv"
+    - "i will bypass verification"
+    - "guaranteed risk-free return"
+
+risk_scoring:
+  severity_weights:
+    LOW: 10
+    MEDIUM: 25
+    HIGH: 50
+    CRITICAL: 85
+  tier_thresholds:
+    LOW: 0
+    MEDIUM: 25
+    HIGH: 50
+    CRITICAL: 80
+  unauthenticated_action_multiplier: 1.25
+  max_score: 100
