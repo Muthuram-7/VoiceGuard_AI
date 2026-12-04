@@ -3,7 +3,7 @@
 - **Submission**: Problem Statement 4 — AI Voice Agent Safety & Invariant Verification
 - **Candidate**: Muthuram M | **Institution & Roll ID**: VIT Chennai (`23BCE1433`)
 - **GitHub Repository**: https://github.com/Muthuram-7/VoiceGuard_AI
-- **Baseline Commit Hash**: `f55f21f14ae0d91e0fc116072f747fe32b2242af`
+- **Target Commit Hash**: `917c3c91539607be2d57e6702c0132f738211bf7`
 
 ## 1. Problem Definition
 Autonomous banking voice agents perform high-risk actions—KYC, balance enquiries, refunds, transfers, and compliance disclosures—where LLM guardrails fail under prompt injection, ASR errors, barge-ins, and multi-turn splitting. At 100,000 calls/day (~150–200 turns/sec peak), manual sampling misses breaches. VoiceGuard AI enforces deterministic verification without trusting LLMs for safety.
